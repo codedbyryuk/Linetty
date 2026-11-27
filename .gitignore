@@ -1,0 +1,28 @@
+# Go build outputs
+/linetty
+/linetty.exe
+*.exe
+*.test
+*.out
+
+# Go workspace
+go.work
+go.work.sum
+
+# Environment variables / secrets
+.env
+.env.*
+!.env.example
+
+# Node.js (Cloudflare backend)
+/backend/node_modules/
+/backend/.wrangler/
+
+# Logs
+*.log
+
+# Editor / OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

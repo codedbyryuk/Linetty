@@ -68,6 +68,11 @@ export class ChatRoom extends DurableObject {
             : new TextDecoder().decode(message);
 
         if (!text.trim()) return;
+        if(text.trim()==="/who"){
+            const members = this.getOnlineMembers();
+            ws.send(`Online: (${members.length}): ${members.join(", ")}`)
+            return
+        }
 
         if (text.length > 2000) {
             ws.close(1009, "Message too large");
@@ -92,6 +97,13 @@ export class ChatRoom extends DurableObject {
         } else {
             ws.close();
         }
+    }
+
+    getOnlineMembers(){
+        return this.ctx.getWebSockets().map(ws =>{
+            const attachment = ws.deserializeAttachment();
+            return attachment?.username || "Unknown";
+        })
     }
 
     broadcast(message) {

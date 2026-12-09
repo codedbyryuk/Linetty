@@ -49,6 +49,23 @@ type recieveMsgs struct {
 }
 
 var (
+	welcomePanelStyle = lipgloss.NewStyle().
+				
+				Border(lipgloss.RoundedBorder()).
+				BorderForeground(lipgloss.Color("#3A3A3A")).
+				Padding(2, 4).
+				Align(lipgloss.Center)
+
+	inputContainerStyle = lipgloss.NewStyle().
+				Width(36).
+				Border(lipgloss.RoundedBorder()).
+				BorderForeground(lipgloss.Color("#555")).
+				Padding(0, 1)
+
+	separator = lipgloss.NewStyle().
+			Foreground(lipgloss.Color("#444444")).
+			Render("────────────────────")
+
 	appStyle = lipgloss.NewStyle().
 			Foreground(lipgloss.Color("#D4D4D4")).
 			Background(lipgloss.Color("#151515"))
@@ -176,6 +193,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.input.Width = chatWidth - 4
 
 	case connectedMsg:
+		m.screen = chatScreen
 		m.client = msg.client
 		m.connectedRoom = m.activeRoom
 		m.status = "Connected"
@@ -218,6 +236,27 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				if m.welcomeRoomIndex < len(m.rooms)-1 {
 					m.welcomeRoomIndex++
 				}
+			case "enter":
+				username := strings.TrimSpace(m.usernameInput.Value())
+				if username == "" {
+					m.status = "Username cannot be empty"
+					return m, nil
+				}
+				if len(username) > 24 {
+					m.status = "Username cannot be longer than 24"
+					return m, nil
+				}
+				if strings.ContainsAny(username, " !@#$%^&*()+={}[]:;\"'<>,.?/\\|`~") {
+					m.status = "Username contains invalid characters!"
+					return m, nil
+				}
+				m.username = username
+
+				m.activeRoom = m.rooms[m.welcomeRoomIndex]
+
+				m.status = "connecting..."
+
+				return m, connectCmd(m.username, m.activeRoom)
 
 			default:
 				var cmd tea.Cmd
@@ -242,25 +281,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 
 		case "enter":
-
-			username := strings.TrimSpace(m.usernameInput.Value())
-			if username == "" {
-				m.status = "Username cannot be empty"
-				return m, nil
-			}
-			if len(username) > 24{
-				m.status = "Username cannot be longer than 24"
-				return m,nil
-			}
-			if strings.ContainsAny(username," !@#$%^&*()+={}[]:;\"'<>,.?/\\|`~"){
-				m.status = "Username contains invalid characters!"
-				return m,nil
-			}
-			m.username = username
-
-			m.activeRoom = m.rooms[m.welcomeRoomIndex]
-			m.screen =chatScreen
-			m.status = "connecting..."
 
 			message := strings.TrimSpace(m.input.Value())
 
@@ -388,26 +408,45 @@ func (m Model) View() string {
 func (m Model) welcomeView() string {
 	title := titleStyle.Render("LINETTY")
 	usernameLabel := welcomeLabelStyle.Render("USERNAME")
-	usernameField := m.usernameInput.View()
+	usernameField := inputContainerStyle.Render(m.usernameInput.View())
 	roomLabel := welcomeLabelStyle.Render("INITIAL ROOM")
 	selectedRoom := m.rooms[m.welcomeRoomIndex]
 	roomField := lipgloss.NewStyle().Foreground(lipgloss.Color("#fff")).Render("< " + selectedRoom + " >")
 
+	
+
+	footer := lipgloss.NewStyle().
+		Foreground(lipgloss.Color("#777777")).
+		Render(" TYPE YOUR USERNAME     ← → SELECT ROOM     ENTER TO JOIN")
+
+	status := ""
+	if m.status != "" {
+		status = welcomeLabelStyle.Render(m.status)
+	}
+
 	content := lipgloss.JoinVertical(
 		lipgloss.Center,
 		title,
+		separator,
+		"",
 		usernameLabel,
 		usernameField,
+		"",
 		roomLabel,
 		roomField,
+		"",
+		status,
+		"\n",
+		footer,
 	)
+	panel := welcomePanelStyle.Render(content)
 
 	return lipgloss.Place(
 		m.width,
 		m.height,
 		lipgloss.Center,
 		lipgloss.Center,
-		content,
+		panel,
 	)
 }
 

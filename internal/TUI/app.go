@@ -12,18 +12,29 @@ import (
 	"github.com/charmbracelet/lipgloss"
 )
 
+type screen int
+
+const (
+	welcomeScreen screen = iota
+	chatScreen
+)
+
 type Model struct {
-	width         int
-	height        int
-	selected      int
-	activeRoom    string
-	rooms         []string
-	input         textinput.Model
-	messages      map[string][]string
-	viewport      viewport.Model
-	client        *client.Client
-	status        string
-	connectedRoom string
+	width            int
+	height           int
+	selected         int
+	activeRoom       string
+	rooms            []string
+	input            textinput.Model
+	usernameInput    textinput.Model
+	username         string
+	messages         map[string][]string
+	viewport         viewport.Model
+	client           *client.Client
+	status           string
+	connectedRoom    string
+	screen           screen
+	welcomeRoomIndex int
 }
 
 type connectedMsg struct {
@@ -67,6 +78,12 @@ var (
 				Background(lipgloss.Color("#454545")).
 				Bold(true).
 				Padding(0, 1)
+	titleStyle = lipgloss.NewStyle().
+			Foreground(lipgloss.Color("#fff")).
+			Bold(true)
+	welcomeLabelStyle = lipgloss.NewStyle().
+				Foreground(lipgloss.Color("#999999")).
+				Bold(true)
 )
 
 func connectCmd(username, room string) tea.Cmd {
@@ -115,17 +132,25 @@ func InitialModel() Model {
 	vp := viewport.New(40, 10)
 	vp.SetContent("No messages yet...")
 
+	usernameInput := textinput.New()
+	usernameInput.Focus()
+	usernameInput.Placeholder = "Enter username."
+	usernameInput.CharLimit = 24
+	usernameInput.Width = 30
+
 	return Model{
-		rooms:      []string{"general", "random", "development"},
-		activeRoom: "general",
-		input:      input,
-		viewport:   vp,
-		messages:   make(map[string][]string),
+		rooms:         []string{"general", "random", "development"},
+		activeRoom:    "general",
+		input:         input,
+		viewport:      vp,
+		messages:      make(map[string][]string),
+		screen:        welcomeScreen,
+		usernameInput: usernameInput,
 	}
 }
 
 func (m Model) Init() tea.Cmd {
-	return connectCmd("guest", m.activeRoom)
+	return nil
 }
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -183,6 +208,25 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.status = "Connection failed: " + msg.err.Error()
 
 	case tea.KeyMsg:
+		if m.screen == welcomeScreen {
+			switch msg.String() {
+			case "left":
+				if m.welcomeRoomIndex > 0 {
+					m.welcomeRoomIndex--
+				}
+			case "right":
+				if m.welcomeRoomIndex < len(m.rooms)-1 {
+					m.welcomeRoomIndex++
+				}
+
+			default:
+				var cmd tea.Cmd
+				m.usernameInput, cmd = m.usernameInput.Update(msg)
+				return m, cmd
+			}
+
+			return m, nil
+		}
 		switch msg.String() {
 		case "ctrl+c":
 			return m, tea.Quit
@@ -198,6 +242,26 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 
 		case "enter":
+
+			username := strings.TrimSpace(m.usernameInput.Value())
+			if username == "" {
+				m.status = "Username cannot be empty"
+				return m, nil
+			}
+			if len(username) > 24{
+				m.status = "Username cannot be longer than 24"
+				return m,nil
+			}
+			if strings.ContainsAny(username," !@#$%^&*()+={}[]:;\"'<>,.?/\\|`~"){
+				m.status = "Username contains invalid characters!"
+				return m,nil
+			}
+			m.username = username
+
+			m.activeRoom = m.rooms[m.welcomeRoomIndex]
+			m.screen =chatScreen
+			m.status = "connecting..."
+
 			message := strings.TrimSpace(m.input.Value())
 
 			if message != "" {
@@ -232,7 +296,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.viewport.GotoBottom()
 
 				m.status = "Connecting..."
-				return m, connectCmd("guest", m.activeRoom)
+				return m, connectCmd(m.username, m.activeRoom)
 			}
 		case "pgup":
 			m.viewport, _ = m.viewport.Update(msg)
@@ -251,6 +315,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m Model) View() string {
+
+	if m.screen == welcomeScreen {
+		return m.welcomeView()
+	}
+
 	if m.width == 0 {
 		return "Loading Linetty..."
 	}
@@ -313,6 +382,32 @@ func (m Model) View() string {
 
 	return appStyle.Render(
 		strings.Join([]string{content, footer}, "\n"),
+	)
+}
+
+func (m Model) welcomeView() string {
+	title := titleStyle.Render("LINETTY")
+	usernameLabel := welcomeLabelStyle.Render("USERNAME")
+	usernameField := m.usernameInput.View()
+	roomLabel := welcomeLabelStyle.Render("INITIAL ROOM")
+	selectedRoom := m.rooms[m.welcomeRoomIndex]
+	roomField := lipgloss.NewStyle().Foreground(lipgloss.Color("#fff")).Render("< " + selectedRoom + " >")
+
+	content := lipgloss.JoinVertical(
+		lipgloss.Center,
+		title,
+		usernameLabel,
+		usernameField,
+		roomLabel,
+		roomField,
+	)
+
+	return lipgloss.Place(
+		m.width,
+		m.height,
+		lipgloss.Center,
+		lipgloss.Center,
+		content,
 	)
 }
 

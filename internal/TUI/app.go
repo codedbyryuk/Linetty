@@ -5,7 +5,7 @@ import (
 	"strings"
 
 	"linetty/internal/client"
-
+	"regexp"
 	"github.com/charmbracelet/bubbles/textinput"
 	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
@@ -35,6 +35,8 @@ type Model struct {
 	connectedRoom    string
 	screen           screen
 	welcomeRoomIndex int
+	creatingRoom bool
+	roomInput textinput.Model
 }
 
 type connectedMsg struct {
@@ -49,8 +51,10 @@ type recieveMsgs struct {
 }
 
 var (
+	roomArrowStyle = lipgloss.NewStyle().
+			Foreground(lipgloss.Color("#777777"))
+
 	welcomePanelStyle = lipgloss.NewStyle().
-				
 				Border(lipgloss.RoundedBorder()).
 				BorderForeground(lipgloss.Color("#3A3A3A")).
 				Padding(2, 4).
@@ -149,11 +153,17 @@ func InitialModel() Model {
 	vp := viewport.New(40, 10)
 	vp.SetContent("No messages yet...")
 
+
 	usernameInput := textinput.New()
 	usernameInput.Focus()
 	usernameInput.Placeholder = "Enter username."
 	usernameInput.CharLimit = 24
 	usernameInput.Width = 30
+
+	newRoomInput := textinput.New()
+	newRoomInput.Placeholder = "Enter room name."
+	newRoomInput.CharLimit = 32
+	newRoomInput.Width = 30
 
 	return Model{
 		rooms:         []string{"general", "random", "development"},
@@ -163,6 +173,7 @@ func InitialModel() Model {
 		messages:      make(map[string][]string),
 		screen:        welcomeScreen,
 		usernameInput: usernameInput,
+		roomInput: newRoomInput,
 	}
 }
 
@@ -226,6 +237,58 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.status = "Connection failed: " + msg.err.Error()
 
 	case tea.KeyMsg:
+		if m.creatingRoom{
+			switch msg.String(){
+			case "esc":
+				m.creatingRoom = false
+				m.roomInput.Blur()
+				return m,nil
+			case "enter":
+				roomName := strings.TrimSpace(m.roomInput.Value())
+				if roomName == ""{
+					m.status = "Room name cannot be empty!"
+					return m,nil
+				}
+				if len(roomName) > 32{
+					m.status = "Room name cannot be more than 32 characters."
+					return m,nil
+				}
+				for _ ,existingRoom := range m.rooms{
+					if roomName == existingRoom {
+						m.status = "Room already exists."
+						return m,nil
+					}
+				}
+
+				validRoomName := regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
+
+				if !validRoomName.MatchString(roomName){
+					m.status = "Room names can only contain letters, numbers, _ and -."
+					return m,nil
+				}
+
+				m.rooms = append(m.rooms, roomName)
+				m.selected = len(m.rooms) -1
+				m.activeRoom = roomName
+
+				if m.client != nil {
+					m.client.Close()
+					m.client = nil
+				}
+
+				m.connectedRoom = ""
+				m.creatingRoom = false
+				m.roomInput.Blur()
+				m.status = "Connecting..."
+
+				return m, connectCmd(m.username, m.activeRoom)
+			
+			default:
+				var cmd tea.Cmd
+				m.roomInput,cmd  = m.roomInput.Update(msg)
+				return m,cmd
+			}
+		}
 		if m.screen == welcomeScreen {
 			switch msg.String() {
 			case "left":
@@ -267,6 +330,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		switch msg.String() {
+
+		case "ctrl+n":
+			m.creatingRoom = true
+			m.roomInput.Reset()
+			m.roomInput.Focus()
+			return m,nil
 		case "ctrl+c":
 			return m, tea.Quit
 
@@ -283,6 +352,46 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "enter":
 
 			message := strings.TrimSpace(m.input.Value())
+			if strings.HasPrefix(message, "/") {
+				switch message {
+				case "/help":
+					helpText := []string{
+						"LINETTY COMMANDS",
+						"/help - Show available commands.",
+						"/who - Show online members.",
+						"/clear - clear current chat.",
+						"/quit - Exit linetty.",
+					}
+
+					m.messages[m.activeRoom] = append(
+						m.messages[m.activeRoom],
+						helpText...,
+					)
+
+					m.viewport.SetContent(
+						strings.Join(m.messages[m.activeRoom], "\n"),
+					)
+					m.viewport.GotoBottom()
+
+				case "/clear":
+					m.messages[m.activeRoom] = nil
+					m.viewport.SetContent("No messages yet.")
+					m.viewport.GotoBottom()
+				case "/quit":
+					return m, tea.Quit
+				case "/who":
+					if m.client != nil {
+						if err := m.client.Send("/who"); err != nil {
+							m.status = "Failed to request online members"
+						}
+					} else {
+						m.status = "Not connected to a room"
+					}
+				}
+				m.input.Reset()
+				return m, nil
+
+			}
 
 			if message != "" {
 				m.input.Reset()
@@ -338,6 +447,9 @@ func (m Model) View() string {
 
 	if m.screen == welcomeScreen {
 		return m.welcomeView()
+	}
+	if m.creatingRoom{
+		return m.roomCreationView()
 	}
 
 	if m.width == 0 {
@@ -398,7 +510,7 @@ func (m Model) View() string {
 
 	footer := lipgloss.NewStyle().
 		Foreground(lipgloss.Color("#777777")).
-		Render("  Type a message    Enter Send    Ctrl+C Quit")
+		Render("  Type a message    Enter - Send    Ctrl+C - Quit Ctrl+N - New Room")
 
 	return appStyle.Render(
 		strings.Join([]string{content, footer}, "\n"),
@@ -411,9 +523,13 @@ func (m Model) welcomeView() string {
 	usernameField := inputContainerStyle.Render(m.usernameInput.View())
 	roomLabel := welcomeLabelStyle.Render("INITIAL ROOM")
 	selectedRoom := m.rooms[m.welcomeRoomIndex]
-	roomField := lipgloss.NewStyle().Foreground(lipgloss.Color("#fff")).Render("< " + selectedRoom + " >")
 
-	
+	roomField := lipgloss.JoinHorizontal(
+		lipgloss.Center,
+		roomArrowStyle.Render("< "),
+		lipgloss.NewStyle().Foreground(lipgloss.Color("#F28B35")).Bold(true).Render(selectedRoom),
+		roomArrowStyle.Render(" >"),
+	)
 
 	footer := lipgloss.NewStyle().
 		Foreground(lipgloss.Color("#777777")).
@@ -434,6 +550,44 @@ func (m Model) welcomeView() string {
 		"",
 		roomLabel,
 		roomField,
+		"",
+		status,
+		"\n",
+		footer,
+	)
+	panel := welcomePanelStyle.Render(content)
+
+	return lipgloss.Place(
+		m.width,
+		m.height,
+		lipgloss.Center,
+		lipgloss.Center,
+		panel,
+	)
+}
+
+func (m Model) roomCreationView() string{
+	title := titleStyle.Render("Create a new room.")
+	roomNameLabel := welcomeLabelStyle.Render("Room Name")
+	roomNameField := inputContainerStyle.Render(m.roomInput.View())
+
+
+	footer := lipgloss.NewStyle().
+		Foreground(lipgloss.Color("#777777")).
+		Render(" TYPE YOUR ROOM NAME     ESC TO CANCEL     ENTER TO CREATE")
+
+	status := ""
+	if m.status != "" {
+		status = welcomeLabelStyle.Render(m.status)
+	}
+
+	content := lipgloss.JoinVertical(
+		lipgloss.Center,
+		title,
+		separator,
+		"",
+		roomNameLabel,
+		roomNameField,
 		"",
 		status,
 		"\n",

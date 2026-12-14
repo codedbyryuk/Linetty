@@ -4,12 +4,13 @@ import (
 	"context"
 	"strings"
 
-	"linetty/internal/client"
-	"regexp"
 	"github.com/charmbracelet/bubbles/textinput"
 	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"linetty/internal/client"
+	"linetty/internal/storage"
+	"regexp"
 )
 
 type screen int
@@ -35,8 +36,8 @@ type Model struct {
 	connectedRoom    string
 	screen           screen
 	welcomeRoomIndex int
-	creatingRoom bool
-	roomInput textinput.Model
+	creatingRoom     bool
+	roomInput        textinput.Model
 }
 
 type connectedMsg struct {
@@ -153,7 +154,6 @@ func InitialModel() Model {
 	vp := viewport.New(40, 10)
 	vp.SetContent("No messages yet...")
 
-
 	usernameInput := textinput.New()
 	usernameInput.Focus()
 	usernameInput.Placeholder = "Enter username."
@@ -164,16 +164,20 @@ func InitialModel() Model {
 	newRoomInput.Placeholder = "Enter room name."
 	newRoomInput.CharLimit = 32
 	newRoomInput.Width = 30
+	rooms, err := storage.LoadRooms()
+	if err != nil {
+		rooms = []string{"general", "random", "development"}
+	}
 
 	return Model{
-		rooms:         []string{"general", "random", "development"},
+		rooms:         rooms,
 		activeRoom:    "general",
 		input:         input,
 		viewport:      vp,
 		messages:      make(map[string][]string),
 		screen:        welcomeScreen,
 		usernameInput: usernameInput,
-		roomInput: newRoomInput,
+		roomInput:     newRoomInput,
 	}
 }
 
@@ -237,38 +241,41 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.status = "Connection failed: " + msg.err.Error()
 
 	case tea.KeyMsg:
-		if m.creatingRoom{
-			switch msg.String(){
+		if m.creatingRoom {
+			switch msg.String() {
 			case "esc":
 				m.creatingRoom = false
 				m.roomInput.Blur()
-				return m,nil
+				return m, nil
 			case "enter":
 				roomName := strings.TrimSpace(m.roomInput.Value())
-				if roomName == ""{
+				if roomName == "" {
 					m.status = "Room name cannot be empty!"
-					return m,nil
+					return m, nil
 				}
-				if len(roomName) > 32{
+				if len(roomName) > 32 {
 					m.status = "Room name cannot be more than 32 characters."
-					return m,nil
+					return m, nil
 				}
-				for _ ,existingRoom := range m.rooms{
+				for _, existingRoom := range m.rooms {
 					if roomName == existingRoom {
 						m.status = "Room already exists."
-						return m,nil
+						return m, nil
 					}
 				}
 
 				validRoomName := regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
 
-				if !validRoomName.MatchString(roomName){
+				if !validRoomName.MatchString(roomName) {
 					m.status = "Room names can only contain letters, numbers, _ and -."
-					return m,nil
+					return m, nil
 				}
 
 				m.rooms = append(m.rooms, roomName)
-				m.selected = len(m.rooms) -1
+				if err := storage.SaveRooms(m.rooms); err != nil {
+					m.status = "Room added, but couldn't save: " + err.Error()
+				}
+				m.selected = len(m.rooms) - 1
 				m.activeRoom = roomName
 
 				if m.client != nil {
@@ -282,11 +289,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.status = "Connecting..."
 
 				return m, connectCmd(m.username, m.activeRoom)
-			
+
 			default:
 				var cmd tea.Cmd
-				m.roomInput,cmd  = m.roomInput.Update(msg)
-				return m,cmd
+				m.roomInput, cmd = m.roomInput.Update(msg)
+				return m, cmd
 			}
 		}
 		if m.screen == welcomeScreen {
@@ -335,7 +342,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.creatingRoom = true
 			m.roomInput.Reset()
 			m.roomInput.Focus()
-			return m,nil
+			return m, nil
 		case "ctrl+c":
 			return m, tea.Quit
 
@@ -448,7 +455,7 @@ func (m Model) View() string {
 	if m.screen == welcomeScreen {
 		return m.welcomeView()
 	}
-	if m.creatingRoom{
+	if m.creatingRoom {
 		return m.roomCreationView()
 	}
 
@@ -566,11 +573,10 @@ func (m Model) welcomeView() string {
 	)
 }
 
-func (m Model) roomCreationView() string{
+func (m Model) roomCreationView() string {
 	title := titleStyle.Render("Create a new room.")
 	roomNameLabel := welcomeLabelStyle.Render("Room Name")
 	roomNameField := inputContainerStyle.Render(m.roomInput.View())
-
 
 	footer := lipgloss.NewStyle().
 		Foreground(lipgloss.Color("#777777")).

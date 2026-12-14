@@ -1,9 +1,26 @@
 
 import { DurableObject } from "cloudflare:workers";
+import { register } from "./register.js";
+import { login } from "./login.js";
+import { logout } from "./logout.js";
+import { profile } from "./profile.js";
 
 export default {
     async fetch(request, env) {
         const url = new URL(request.url);
+
+        if (url.pathname === "/api/register" && request.method === "POST") {
+            return register(request, env);
+        }
+        if (url.pathname === "/api/login" && request.method === "POST") {
+            return login(request, env);
+        }
+        if (url.pathname === "/api/logout" && request.method === "POST") {
+            return logout(request, env);
+        }
+        if (url.pathname === "/api/profile" && request.method === "GET") {
+            return profile(request, env);
+        }
 
         if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
             return new Response("Linetty WebSocket server", {
@@ -45,7 +62,7 @@ export class ChatRoom extends DurableObject {
         const pair = new WebSocketPair();
         const [client, server] = Object.values(pair);
 
-      
+
         this.ctx.acceptWebSocket(server);
 
         // saving usernames
@@ -68,7 +85,7 @@ export class ChatRoom extends DurableObject {
             : new TextDecoder().decode(message);
 
         if (!text.trim()) return;
-        if(text.trim()==="/who"){
+        if (text.trim() === "/who") {
             const members = this.getOnlineMembers();
             ws.send(`Online: (${members.length}): ${members.join(", ")}`)
             return
@@ -99,8 +116,8 @@ export class ChatRoom extends DurableObject {
         }
     }
 
-    getOnlineMembers(){
-        return this.ctx.getWebSockets().map(ws =>{
+    getOnlineMembers() {
+        return this.ctx.getWebSockets().map(ws => {
             const attachment = ws.deserializeAttachment();
             return attachment?.username || "Unknown";
         })
@@ -111,7 +128,7 @@ export class ChatRoom extends DurableObject {
             try {
                 ws.send(message);
             } catch (error) {
-                
+
             }
         }
     }

@@ -1,23 +1,27 @@
-
 {
-  "$schema": "./node_modules/wrangler/config-schema.json",
-  "name": "linetty-edge",
-  "main": "src/index.js",
-  "compatibility_date": "2026-11-27",
-
-  "durable_objects": {
-    "bindings": [
-      {
-        "name": "CHAT_ROOMS",
-        "class_name": "ChatRoom"
-      }
-    ]
-  },
-
-  "exports": {
-    "ChatRoom": {
-      "type": "durable-object",
-      "storage": "sqlite"
-    }
-  }
+	"$schema": "./node_modules/wrangler/config-schema.json",
+	"name": "linetty-edge",
+	"main": "src/index.js",
+	"compatibility_date": "2026-11-27",
+	"durable_objects": {
+		"bindings": [
+			{
+				"name": "CHAT_ROOMS",
+				"class_name": "ChatRoom"
+			}
+		]
+	},
+	"exports": {
+		"ChatRoom": {
+			"type": "durable-object",
+			"storage": "sqlite"
+		}
+	},
+	"d1_databases": [
+		{
+			"binding": "linetty_db",
+			"database_name": "linetty-db",
+			"database_id": "68e474de-c089-414f-b3d7-29cb58c1a118"
+		}
+	]
 }

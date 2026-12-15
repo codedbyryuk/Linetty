@@ -4,6 +4,8 @@ import { register } from "./register.js";
 import { login } from "./login.js";
 import { logout } from "./logout.js";
 import { profile } from "./profile.js";
+import { authenticate } from "./auth.js";
+
 
 export default {
     async fetch(request, env) {
@@ -28,6 +30,16 @@ export default {
             });
         }
 
+        const user = await authenticate(request, env)
+        if (!user) {
+            return Response.json(
+                { error: "Unauthorized. Please log in." },
+                { status: 401 }
+            );
+        }
+
+
+
         const parts = url.pathname.split("/");
         const room = decodeURIComponent(parts[2] || "general");
 
@@ -40,14 +52,24 @@ export default {
         const id = env.CHAT_ROOMS.idFromName(room);
         const roomObject = env.CHAT_ROOMS.get(id);
 
-        return roomObject.fetch(request);
+        const headers = new Headers(request.headers);
+        headers.set("X-Linetty-Authenticated-User", user.username);
+
+        const authenticatedRequest = new Request(request.url, {
+            method: request.method,
+            headers
+        });
+
+        return roomObject.fetch(authenticatedRequest);
     }
 };
 
 export class ChatRoom extends DurableObject {
     async fetch(request) {
-        const url = new URL(request.url);
-        const username = url.searchParams.get("username");
+        // const url = new URL(request.url);
+        const username = request.headers.get(
+            "X-Linetty-Authenticated-User"
+        );
 
         if (
             !username ||

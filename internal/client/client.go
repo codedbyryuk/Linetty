@@ -5,7 +5,7 @@ import (
 	"context"
 	"net/url"
 	"strings"
-
+	"net/http"
 	"github.com/coder/websocket"
 )
 
@@ -17,14 +17,19 @@ type Client struct {
 	cancel context.CancelFunc
 }
 
-func Connect(ctx context.Context, username, room string) (*Client, error) {
+func Connect(ctx context.Context, token, room string) (*Client, error) {
 	clientCtx, cancel := context.WithCancel(ctx)
 
 	endpoint := strings.TrimRight(serverURL, "/") +
-		"/room/" + url.PathEscape(room) +
-		"?username=" + url.QueryEscape(username)
+		"/room/" + url.PathEscape(room)
 
-	conn, _, err := websocket.Dial(clientCtx, endpoint, nil)
+	
+	header := http.Header{}
+	header.Set("Authorization","Bearer "+token)
+
+	conn, _, err := websocket.Dial(clientCtx, endpoint, &websocket.DialOptions{
+        HTTPHeader: header,
+    })
 	if err != nil {
 		cancel()
 		return nil, err
